@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Torche</title>
+<meta name="description" content="Jouez avec la lampe torche de votre téléphone : stroboscope, morse, battement de cœur, flash au rythme du son.">
+<meta name="theme-color" content="#0f1a2b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Torche">
+<style>
+  :root{
+    --ink:#0f1a2b;
+    --slate:#1c2a40;
+    --slate-2:#273952;
+    --deep:#12203a;
+    --edge:#35507a;
+    --brass:#e8b04a;
+    --brass-ink:#1a1405;
+    --text:#e9eef6;
+    --muted:#9db0c8;
+    --beam-color:#ffffff;
+    --lens-light:#fff4cf;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html{background:var(--ink)}
+  body{
+    margin:0;min-height:100vh;min-height:100dvh;
+    background:var(--ink);color:var(--text);
+    font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    font-size:16px;line-height:1.4;
+    -webkit-tap-highlight-color:transparent;
+    -webkit-user-select:none;user-select:none;
+    touch-action:manipulation;overscroll-behavior:none;
+  }
+  button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;background:none}
+  button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+
+  /* Lumière plein écran (source « Écran ») */
+  #glow{position:fixed;inset:0;background:var(--beam-color);opacity:0;pointer-events:none;z-index:0}
+  body.screen-lit #glow{opacity:1}
+
+  main{
+    position:relative;z-index:1;
+    display:flex;flex-direction:column;gap:12px;
+    min-height:100vh;min-height:100dvh;max-width:480px;margin:0 auto;
+    padding:max(12px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));
+  }
+  body.bare main{opacity:0;pointer-events:none}
+
+  .top{
+    display:flex;align-items:center;justify-content:space-between;
+    background:var(--slate);border-radius:999px;padding:6px 8px 6px 18px;
+  }
+  .top h1{margin:0;font-size:22px;font-weight:700;letter-spacing:.01em}
+  .ghost{border:1px solid var(--edge);border-radius:999px;padding:6px 14px;font-size:14px;min-height:36px}
+
+  .stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;min-height:300px;padding:18px 0}
+  .lens{
+    --core:#2f4666;
+    position:relative;width:min(64vw,270px);aspect-ratio:1;border-radius:50%;padding:0;min-height:0;
+    background:
+      radial-gradient(circle at 50% 50%, var(--core) 0 24%, transparent 24.5%),
+      repeating-radial-gradient(circle at 50% 50%, #2a3f5e 0 9px, #1a2a42 9px 13px);
+    box-shadow:0 0 0 9px #0a1220,0 0 0 11px var(--edge),0 18px 40px rgba(0,0,0,.45);
+    touch-action:none;
+  }
+  .lens:focus-visible{outline-offset:16px}
+  body.lit .lens{
+    --core:var(--lens-light);
+    box-shadow:0 0 0 9px #0a1220,0 0 0 11px var(--edge),0 0 70px 26px rgba(255,238,180,.65);
+  }
+  @supports (color:color-mix(in srgb, red 50%, blue)){
+    body.lit .lens{box-shadow:0 0 0 9px #0a1220,0 0 0 11px var(--edge),0 0 70px 26px color-mix(in srgb,var(--lens-light) 70%,transparent)}
+  }
+  .status{
+    margin:0;background:rgba(15,26,43,.9);border-radius:999px;padding:8px 16px;
+    font-size:15px;text-align:center;max-width:100%;
+  }
+
+  .panel{background:var(--slate);border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:16px}
+  .group{display:flex;flex-direction:column;gap:8px}
+  .label,.group label{font-size:14px;color:var(--muted)}
+  .row{display:flex;justify-content:space-between;align-items:baseline}
+  .row output{font-weight:700;color:var(--text)}
+
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:var(--deep);border-radius:14px}
+  .seg button{border-radius:10px;padding:10px 6px}
+  .modes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .modes button{background:var(--slate-2);border-radius:14px;padding:12px 2px;font-size:15px}
+  .seg button[aria-pressed="true"],.modes button[aria-pressed="true"]{background:var(--brass);color:var(--brass-ink);font-weight:700}
+  .desc{margin:0;font-size:15px;color:var(--text)}
+
+  .swatches{display:flex;gap:12px;flex-wrap:wrap}
+  .swatches button{width:38px;height:38px;min-height:0;border-radius:50%;border:1px solid rgba(255,255,255,.25)}
+  .swatches button[aria-pressed="true"]{box-shadow:0 0 0 3px var(--slate),0 0 0 5px var(--text)}
+
+  input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--brass)}
+  input[type=text]{
+    width:100%;background:var(--deep);border:1px solid var(--edge);border-radius:12px;
+    padding:12px;color:var(--text);font:inherit;font-size:16px;
+    -webkit-user-select:text;user-select:text;
+  }
+  .meter{position:relative;height:8px;border-radius:8px;background:var(--deep);overflow:hidden}
+  .meter i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--brass)}
+  .meter b{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--text)}
+
+  .note{margin:0;font-size:14px;color:var(--muted)}
+  .wide{width:100%;background:var(--slate-2);border-radius:14px;padding:12px}
+
+  #toast{
+    position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);
+    max-width:90vw;background:#0a1220;border:1px solid var(--edge);border-radius:14px;
+    padding:10px 16px;font-size:15px;text-align:center;z-index:5;
+    opacity:0;pointer-events:none;transition:opacity .2s;
+  }
+  #toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="glow" aria-hidden="true"></div>
+
+<main>
+  <header class="top">
+    <h1>Torche</h1>
+    <button id="install" class="ghost" hidden>Installer l’appli</button>
+  </header>
+
+  <section class="stage">
+    <button id="lens" class="lens" aria-label="Lentille de la lampe"></button>
+    <p id="status" class="status" aria-live="polite"></p>
+  </section>
+
+  <section class="panel">
+    <div class="group">
+      <span class="label" id="src-label">Source de lumière</span>
+      <div class="seg" role="group" aria-labelledby="src-label">
+        <button data-source="torch">Lampe</button>
+        <button data-source="screen">Écran</button>
+        <button data-source="both">Les deux</button>
+      </div>
+    </div>
+
+    <div class="group" id="colors-group" hidden>
+      <span class="label" id="col-label">Couleur de l’écran</span>
+      <div class="swatches" role="group" aria-labelledby="col-label">
+        <button data-color="#ffffff" style="background:#ffffff" aria-label="Blanc"></button>
+        <button data-color="#ffd36b" style="background:#ffd36b" aria-label="Ambre"></button>
+        <button data-color="#ff4d4d" style="background:#ff4d4d" aria-label="Rouge"></button>
+        <button data-color="#4da3ff" style="background:#4da3ff" aria-label="Bleu"></button>
+        <button data-color="#4dff9a" style="background:#4dff9a" aria-label="Vert"></button>
+        <button data-color="#c27bff" style="background:#c27bff" aria-label="Violet"></button>
+      </div>
+    </div>
+
+    <div class="group">
+      <span class="label" id="mode-label">Mode</span>
+      <div class="modes" id="modes" role="group" aria-labelledby="mode-label">
+        <button data-mode="steady">Fixe</button>
+        <button data-mode="strobe">Strobo</button>
+        <button data-mode="sos">SOS</button>
+        <button data-mode="morse">Morse</button>
+        <button data-mode="heart">Cœur</button>
+        <button data-mode="disco">Disco</button>
+        <button data-mode="hold">Appui</button>
+        <button data-mode="sound">Son</button>
+      </div>
+      <p class="desc" id="desc"></p>
+    </div>
+
+    <div class="group" id="morse-group" hidden>
+      <label for="morse">Message à envoyer en morse</label>
+      <input id="morse" type="text" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done">
+    </div>
+
+    <div class="group" id="speed-group" hidden>
+      <div class="row"><label for="speed" id="speed-label">Vitesse</label><output id="speed-out" for="speed"></output></div>
+      <input id="speed" type="range" min="1" max="10" step="1">
+      <div class="meter" id="meter" hidden><i></i><b></b></div>
+    </div>
+
+    <p class="note" id="flicker" hidden>Lumière clignotante : à éviter en cas d’épilepsie photosensible. Ne dirigez pas la lampe vers les yeux.</p>
+    <p class="note" id="platform" hidden>Sur ce téléphone, le navigateur ne peut pas piloter la lampe. La lumière passe par l’écran, en pleine luminosité si vous la réglez au maximum.</p>
+    <button id="fs" class="wide" hidden>Écran entièrement lumineux</button>
+  </section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  /* ---------- Modes ---------- */
+  const MODES = {
+    steady: { desc: 'Lumière continue.' },
+    strobe: { desc: 'Clignote à rythme régulier.', slider: 'Fréquence', fmt: v => v + ' Hz', flicker: true },
+    sos:    { desc: 'Trois courts, trois longs, trois courts, en boucle.', slider: 'Vitesse', fmt: v => v + ' / 10' },
+    morse:  { desc: 'Envoie votre message en morse, en boucle.', slider: 'Vitesse', fmt: v => v + ' / 10' },
+    heart:  { desc: 'Deux battements puis une pause, comme un pouls.', slider: 'Rythme', fmt: v => (40 + v * 10) + ' bpm' },
+    disco:  { desc: 'Éclairs aléatoires.', slider: 'Vitesse', fmt: v => v + ' / 10', flicker: true },
+    hold:   { desc: 'La lumière reste allumée tant que vous touchez la lentille.' },
+    sound:  { desc: 'Le flash suit les bruits et la musique captés par le micro.', slider: 'Sensibilité', fmt: v => v + ' / 10', flicker: true }
+  };
+
+  const MORSE = {A:'.-',B:'-...',C:'-.-.',D:'-..',E:'.',F:'..-.',G:'--.',H:'....',I:'..',J:'.---',K:'-.-',L:'.-..',M:'--',N:'-.',O:'---',P:'.--.',Q:'--.-',R:'.-.',S:'...',T:'-',U:'..-',V:'...-',W:'.--',X:'-..-',Y:'-.--',Z:'--..',
+    0:'-----',1:'.----',2:'..---',3:'...--',4:'....-',5:'.....',6:'-....',7:'--...',8:'---..',9:'----.'};
+
+  /* ---------- État ---------- */
+  const KEY = 'torche:v1';
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  const state = {
+    mode: 'steady',
+    source: isIOS ? 'screen' : 'torch',
+    speed: 5,
+    color: '#ffffff',
+    morse: 'Salut',
+    running: false,
+    lit: false,
+    torchUnsupported: isIOS
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+    for (const k of ['mode', 'source', 'speed', 'color', 'morse']) if (saved[k] !== undefined) state[k] = saved[k];
+  } catch (e) {}
+  if (!MODES[state.mode]) state.mode = 'steady';
+  if (!['torch', 'screen', 'both'].includes(state.source)) state.source = 'screen';
+  state.speed = Math.min(10, Math.max(1, Number(state.speed) || 5));
+  if (typeof state.morse !== 'string') state.morse = 'Salut';
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        mode: state.mode, source: state.source, speed: state.speed, color: state.color, morse: state.morse
+      }));
+    } catch (e) {}
+  }
+
+  const usesTorch = () => state.source === 'torch' || state.source === 'both';
+  const usesScreen = () => state.source === 'screen' || state.source === 'both';
+
+  /* ---------- Éléments ---------- */
+  const lens = $('#lens'), statusEl = $('#status'), descEl = $('#desc');
+  const speedGroup = $('#speed-group'), speedIn = $('#speed'), speedOut = $('#speed-out'), speedLabel = $('#speed-label');
+  const morseGroup = $('#morse-group'), morseIn = $('#morse');
+  const colorsGroup = $('#colors-group'), flickerEl = $('#flicker'), platformEl = $('#platform');
+  const fsBtn = $('#fs'), meter = $('#meter'), meterFill = $('i', meter), meterMark = $('b', meter);
+  const toastEl = $('#toast'), installBtn = $('#install');
+
+  /* ---------- Message temporaire ---------- */
+  let toastTimer = 0;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4500);
+  }
+
+  /* ---------- Lampe (torch) ---------- */
+  let stream = null, track = null;
+  let torchWanted = false, torchApplied = false, pumping = false;
+  let idleTimer = 0;
+
+  function releaseTorch() {
+    torchWanted = false;
+    torchApplied = false;
+    try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    stream = null;
+    track = null;
+  }
+
+  async function initTorch() {
+    if (track && track.readyState === 'live') return 'ok';
+    releaseTorch();
+    if (isIOS) return 'unsupported';
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'unsupported';
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 320 }, height: { ideal: 240 } },
+        audio: false
+      });
+    } catch (e) {
+      return (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) ? 'denied' : 'unsupported';
+    }
+    track = stream.getVideoTracks()[0];
+    let caps = {};
+    try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) {}
+    if (!('torch' in caps)) {
+      await sleep(350);
+      try { caps = track.getCapabilities(); } catch (e) {}
+    }
+    if (!('torch' in caps)) { releaseTorch(); return 'unsupported'; }
+    return 'ok';
+  }
+
+  // Envoie l’état voulu à la lampe, sans empiler les appels pendant un clignotement rapide.
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      while (track && torchApplied !== torchWanted) {
+        const t = track, target = torchWanted;
+        try {
+          await t.applyConstraints({ advanced: [{ torch: target }] });
+          torchApplied = target;
+        } catch (e) {
+          if (t !== track) break;
+          torchBroken();
+          break;
+        }
+      }
+    } finally { pumping = false; }
+  }
+
+  function torchBroken() {
+    releaseTorch();
+    if (state.source !== 'screen') {
+      state.source = 'screen';
+      state.torchUnsupported = true;
+      save();
+      toast('La lampe ne répond plus. La lumière passe par l’écran.');
+      ui();
+      setLight(state.lit);
+    }
+  }
+
+  function torchUnavailable(reason) {
+    toast(reason === 'denied'
+      ? 'Accès à la caméra refusé : la lampe ne peut pas s’allumer. La lumière passe par l’écran.'
+      : 'Ce navigateur ne permet pas de piloter la lampe. La lumière passe par l’écran.');
+    state.source = 'screen';
+    state.torchUnsupported = true;
+    save();
+    ui();
+  }
+
+  function scheduleRelease() {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (!state.running) releaseTorch(); }, 20000);
+  }
+
+  /* ---------- Lumière ---------- */
+  function setLight(on) {
+    state.lit = on;
+    document.body.classList.toggle('lit', on);
+    document.body.classList.toggle('screen-lit', on && usesScreen());
+    torchWanted = on && usesTorch();
+    if (track) pump();
+  }
+
+  /* ---------- Écran toujours allumé ---------- */
+  let wake = null;
+  async function requestWake() {
+    try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  function releaseWake() {
+    try { if (wake) wake.release(); } catch (e) {}
+    wake = null;
+  }
+
+  /* ---------- Séquences ---------- */
+  let runId = 0, timer = 0, pressed = false;
+
+  function play(id, next) {
+    (function tick() {
+      if (id !== runId || !state.running) return;
+      const s = next();
+      if (!s) { stop(); return; }
+      setLight(!!s[0]);
+      timer = setTimeout(tick, s[1]);
+    })();
+  }
+
+  function playList(id, steps) {
+    let i = 0;
+    play(id, () => {
+      if (i >= steps.length) i = 0;
+      return steps[i++];
+    });
+  }
+
+  function morseSteps(text, u) {
+    const steps = [];
+    const words = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/\s+/).filter(Boolean);
+    words.forEach(w => {
+      let any = false;
+      [...w].forEach(ch => {
+        const code = MORSE[ch];
+        if (!code) return;
+        [...code].forEach(sym => {
+          steps.push([1, (sym === '.' ? 1 : 3) * u]);
+          steps.push([0, u]);
+        });
+        steps[steps.length - 1][1] += 2 * u;   // pause entre lettres : 3 unités
+        any = true;
+      });
+      if (any) steps[steps.length - 1][1] += 4 * u;   // pause entre mots : 7 unités
+    });
+    return steps;
+  }
+
+  const unitMs = () => Math.round(700 / state.speed);
+
+  function runMode(id) {
+    const sp = state.speed;
+    switch (state.mode) {
+      case 'steady':
+        setLight(true);
+        break;
+      case 'strobe': {
+        let on = false;
+        const half = 500 / sp;
+        play(id, () => { on = !on; return [on, half]; });
+        break;
+      }
+      case 'sos':
+        playList(id, morseSteps('SOS', unitMs()));
+        break;
+      case 'morse': {
+        const steps = morseSteps(state.morse, unitMs());
+        if (!steps.length) { toast('Tapez un message avec des lettres ou des chiffres.'); stop(); return; }
+        playList(id, steps);
+        break;
+      }
+      case 'heart': {
+        const period = 60000 / (40 + sp * 10);
+        playList(id, [[1, 90], [0, 110], [1, 90], [0, Math.max(150, period - 290)]]);
+        break;
+      }
+      case 'disco': {
+        let on = false;
+        const k = 5 / sp;
+        play(id, () => {
+          on = !on;
+          const d = on ? 40 + Math.random() * 180 : 60 + Math.random() * 440;
+          return [on, d * k];
+        });
+        break;
+      }
+      case 'hold':
+        setLight(pressed);
+        break;
+      case 'sound':
+        soundLoop(id);
+        break;
+    }
+  }
+
+  /* ---------- Micro (mode Son) ---------- */
+  let audioCtx = null, micStream = null, analyser = null, rafId = 0;
+
+  async function startMic(id) {
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        video: false
+      });
+    } catch (e) {
+      toast('Micro refusé : autorisez-le pour utiliser le mode Son.');
+      return false;
+    }
+    if (id !== runId) { stopMic(); return false; }
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      audioCtx.createMediaStreamSource(micStream).connect(analyser);
+    } catch (e) {
+      stopMic();
+      toast('Le micro n’est pas disponible sur ce navigateur.');
+      return false;
+    }
+    return true;
+  }
+
+  function stopMic() {
+    cancelAnimationFrame(rafId);
+    try { if (micStream) micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (audioCtx) audioCtx.close(); } catch (e) {}
+    micStream = null; audioCtx = null; analyser = null;
+    meterFill.style.width = '0';
+  }
+
+  const soundThreshold = () => 0.32 - 0.03 * state.speed;
+
+  function soundLoop(id) {
+    const buf = new Uint8Array(analyser.fftSize);
+    let on = false, last = 0;
+    (function frame(t) {
+      if (id !== runId || !state.running || !analyser) return;
+      analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) { const x = (buf[i] - 128) / 128; sum += x * x; }
+      const rms = Math.sqrt(sum / buf.length);
+      meterFill.style.width = Math.min(100, rms / 0.4 * 100) + '%';
+      const want = rms > soundThreshold();
+      if (want !== on && t - last > 80) { on = want; last = t; setLight(on); }
+      rafId = requestAnimationFrame(frame);
+    })(performance.now());
+  }
+
+  /* ---------- Démarrer / arrêter ---------- */
+  async function start() {
+    clearTimeout(idleTimer);
+    clearTimeout(timer);
+    stopMic();
+    const id = ++runId;
+    state.running = true;
+    ui();
+
+    if (usesTorch()) {
+      const r = await initTorch();
+      if (id !== runId) return;
+      if (r !== 'ok') torchUnavailable(r);
+    }
+    await requestWake();
+    if (id !== runId) { releaseWake(); return; }
+
+    if (state.mode === 'sound') {
+      const ok = await startMic(id);
+      if (id !== runId) return;
+      if (!ok) { stop(); return; }
+    }
+    runMode(id);
+  }
+
+  function stop() {
+    runId++;
+    clearTimeout(timer);
+    stopMic();
+    state.running = false;
+    setLight(false);
+    releaseWake();
+    scheduleRelease();
+    ui();
+  }
+
+  // Relance uniquement le motif (changement de vitesse ou de message) sans toucher aux autorisations.
+  function restartPattern() {
+    if (!state.running || state.mode === 'sound' || state.mode === 'hold' || state.mode === 'steady') return;
+    clearTimeout(timer);
+    runMode(++runId);
+  }
+
+  /* ---------- Interface ---------- */
+  function ui() {
+    const m = MODES[state.mode];
+    document.body.classList.toggle('running', state.running);
+    document.documentElement.style.setProperty('--beam-color', state.color);
+    document.documentElement.style.setProperty('--lens-light', usesScreen() ? state.color : '#fff4cf');
+
+    $$('[data-source]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.source === state.source)));
+    $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
+    $$('[data-color]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.color === state.color)));
+
+    descEl.textContent = m.desc;
+    colorsGroup.hidden = !usesScreen();
+    morseGroup.hidden = state.mode !== 'morse';
+    flickerEl.hidden = !m.flicker;
+    platformEl.hidden = !(state.torchUnsupported && usesScreen());
+    fsBtn.hidden = !(usesScreen() && state.mode !== 'hold');
+
+    speedGroup.hidden = !m.slider;
+    if (m.slider) {
+      speedLabel.textContent = m.slider;
+      speedIn.value = state.speed;
+      speedOut.textContent = m.fmt(state.speed);
+    }
+    meter.hidden = state.mode !== 'sound';
+    meterMark.style.left = (soundThreshold() / 0.4 * 100) + '%';
+    if (document.activeElement !== morseIn) morseIn.value = state.morse;
+
+    let s;
+    if (state.mode === 'hold') {
+      s = state.running ? 'Prête : maintenez la lentille' : 'Maintenez la lentille appuyée';
+    } else if (state.mode === 'steady') {
+      s = state.running ? 'Allumée. Touchez pour éteindre' : 'Touchez la lentille pour allumer';
+    } else {
+      s = state.running ? 'En cours. Touchez pour arrêter' : 'Touchez la lentille pour lancer';
+    }
+    statusEl.textContent = s;
+    lens.setAttribute('aria-pressed', String(state.running));
+  }
+
+  /* ---------- Événements ---------- */
+  lens.addEventListener('click', () => {
+    if (state.mode === 'hold') return;
+    state.running ? stop() : start();
+  });
+  lens.addEventListener('pointerdown', e => {
+    if (state.mode !== 'hold') return;
+    e.preventDefault();
+    pressed = true;
+    if (!state.running) start(); else setLight(true);
+  });
+  const release = () => {
+    if (!pressed) return;
+    pressed = false;
+    if (state.mode === 'hold' && state.running) setLight(false);
+  };
+  lens.addEventListener('pointerup', release);
+  lens.addEventListener('pointercancel', release);
+  lens.addEventListener('pointerleave', release);
+  lens.addEventListener('contextmenu', e => e.preventDefault());
+
+  $$('[data-source]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.source === state.source) return;
+    const was = state.running && state.mode !== 'hold';
+    if (state.running) stop();
+    state.source = b.dataset.source;
+    if (usesTorch() && !isIOS) state.torchUnsupported = false;
+    save(); ui();
+    if (was) start();
+  }));
+
+  $$('[data-mode]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.mode === state.mode) return;
+    const was = state.running && state.mode !== 'hold' && b.dataset.mode !== 'hold';
+    if (state.running) stop();
+    state.mode = b.dataset.mode;
+    save(); ui();
+    if (was) start();
+  }));
+
+  $$('[data-color]').forEach(b => b.addEventListener('click', () => {
+    state.color = b.dataset.color;
+    save(); ui();
+  }));
+
+  let speedTimer = 0;
+  speedIn.addEventListener('input', () => {
+    state.speed = Number(speedIn.value);
+    save(); ui();
+    clearTimeout(speedTimer);
+    speedTimer = setTimeout(restartPattern, 150);
+  });
+
+  let morseTimer = 0;
+  morseIn.addEventListener('input', () => {
+    state.morse = morseIn.value;
+    save();
+    clearTimeout(morseTimer);
+    morseTimer = setTimeout(restartPattern, 350);
+  });
+  morseIn.addEventListener('keydown', e => { if (e.key === 'Enter') morseIn.blur(); });
+
+  /* Écran entièrement lumineux : on masque l’interface, un toucher la ramène. */
+  function swallowClick(e) { e.stopPropagation(); e.preventDefault(); }
+  function exitBare() {
+    if (!document.body.classList.contains('bare')) return;
+    document.body.classList.remove('bare');
+    document.addEventListener('click', swallowClick, true);
+    setTimeout(() => document.removeEventListener('click', swallowClick, true), 400);
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+  }
+  fsBtn.addEventListener('click', async () => {
+    if (!state.running) await start();
+    document.body.classList.add('bare');
+    try { if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen(); } catch (e) {}
+    setTimeout(() => document.addEventListener('pointerdown', exitBare, { once: true }), 80);
+  });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) exitBare(); });
+
+  /* Libère la caméra et le micro dès que l’appli passe en arrière-plan. */
+  function background() {
+    if (state.running) stop();
+    releaseTorch();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) background(); });
+  window.addEventListener('pagehide', background);
+
+  /* Installation */
+  let deferred = null;
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferred = e;
+    installBtn.hidden = false;
+  });
+  installBtn.addEventListener('click', async () => {
+    if (!deferred) return;
+    deferred.prompt();
+    try { await deferred.userChoice; } catch (e) {}
+    deferred = null;
+    installBtn.hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { installBtn.hidden = true; });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+
+  ui();
+})();
+</script>
+</body>
+</html>
