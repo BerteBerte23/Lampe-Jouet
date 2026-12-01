@@ -1,6 +1,6 @@
 // Service worker de Torche : l'appli fonctionne hors connexion.
 // Pour forcer une mise à jour chez les utilisateurs, changez le numéro de version ci-dessous.
-const CACHE = 'torche-v1';
+const CACHE = 'torche-v2';
 const FILES = [
   './',
   './index.html',

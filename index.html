@@ -264,11 +264,12 @@
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4500);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 7000);
   }
 
   /* ---------- Lampe (torch) ---------- */
-  let stream = null, track = null;
+  let stream = null, track = null, probe = null;
+  let torchWhy = '';   // dernière raison de l’échec, pour afficher un message précis
   let torchWanted = false, torchApplied = false, pumping = false;
   let idleTimer = 0;
 
@@ -276,31 +277,79 @@
     torchWanted = false;
     torchApplied = false;
     try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (probe) probe.remove(); } catch (e) {}
     stream = null;
     track = null;
+    probe = null;
+  }
+
+  const hasTorch = t => {
+    try { const c = t.getCapabilities ? t.getCapabilities() : {}; return 'torch' in c; } catch (e) { return false; }
+  };
+
+  // Ouvre une caméra et attend que le téléphone annonce s’il sait allumer la lampe.
+  async function openCamera(constraints) {
+    const s = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+    const t = s.getVideoTracks()[0];
+    // Sur certains téléphones, la lampe n’est annoncée qu’une fois la vidéo lancée.
+    const v = document.createElement('video');
+    v.muted = true;
+    v.setAttribute('playsinline', '');
+    v.srcObject = s;
+    v.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.appendChild(v);
+    try { await v.play(); } catch (e) {}
+    for (let i = 0; i < 8 && !hasTorch(t); i++) await sleep(150);
+    return { s, t, v };
+  }
+
+  async function closeCamera(r) {
+    try { r.s.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { r.v.remove(); } catch (e) {}
+    await sleep(200);
   }
 
   async function initTorch() {
     if (track && track.readyState === 'live') return 'ok';
     releaseTorch();
-    if (isIOS) return 'unsupported';
-    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'unsupported';
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 320 }, height: { ideal: 240 } },
-        audio: false
-      });
-    } catch (e) {
-      return (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) ? 'denied' : 'unsupported';
+    torchWhy = '';
+    if (isIOS) { torchWhy = 'ios'; return 'unsupported'; }
+    if (!window.isSecureContext) { torchWhy = 'insecure'; return 'unsupported'; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { torchWhy = 'nomedia'; return 'unsupported'; }
+
+    let found = null, lastErr = null;
+
+    // 1) La caméra arrière
+    for (const c of [{ facingMode: { exact: 'environment' } }, { facingMode: { ideal: 'environment' } }]) {
+      try {
+        const r = await openCamera(c);
+        if (hasTorch(r.t)) { found = r; break; }
+        await closeCamera(r);
+      } catch (e) {
+        if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) return 'denied';
+        lastErr = e;
+      }
     }
-    track = stream.getVideoTracks()[0];
-    let caps = {};
-    try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) {}
-    if (!('torch' in caps)) {
-      await sleep(350);
-      try { caps = track.getCapabilities(); } catch (e) {}
+
+    // 2) Sinon, on essaie chaque caméra du téléphone, une par une
+    if (!found) {
+      try {
+        const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+        for (const d of devs) {
+          try {
+            const r = await openCamera({ deviceId: { exact: d.deviceId } });
+            if (hasTorch(r.t)) { found = r; break; }
+            await closeCamera(r);
+          } catch (e) { lastErr = e; }
+        }
+      } catch (e) {}
     }
-    if (!('torch' in caps)) { releaseTorch(); return 'unsupported'; }
+
+    if (!found) {
+      torchWhy = lastErr ? 'camera:' + (lastErr.name || 'erreur') : 'notorch';
+      return 'unsupported';
+    }
+    stream = found.s; track = found.t; probe = found.v;
     return 'ok';
   }
 
@@ -328,7 +377,6 @@
     if (state.source !== 'screen') {
       state.source = 'screen';
       state.torchUnsupported = true;
-      save();
       toast('La lampe ne répond plus. La lumière passe par l’écran.');
       ui();
       setLight(state.lit);
@@ -336,12 +384,21 @@
   }
 
   function torchUnavailable(reason) {
-    toast(reason === 'denied'
-      ? 'Accès à la caméra refusé : la lampe ne peut pas s’allumer. La lumière passe par l’écran.'
-      : 'Ce navigateur ne permet pas de piloter la lampe. La lumière passe par l’écran.');
+    let msg;
+    if (reason === 'denied') {
+      msg = 'Accès à la caméra refusé : la lampe ne peut pas s’allumer. La lumière passe par l’écran.';
+    } else if (torchWhy === 'insecure') {
+      msg = 'La lampe exige une adresse en https. Ouvrez l’appli depuis son adresse web, pas depuis un fichier. La lumière passe par l’écran.';
+    } else if (torchWhy === 'notorch') {
+      msg = 'Le navigateur ne voit pas la lampe de ce téléphone. Essayez dans Chrome. La lumière passe par l’écran.';
+    } else if (torchWhy.indexOf('camera:') === 0) {
+      msg = 'La caméra n’a pas pu s’ouvrir (' + torchWhy.slice(7) + '). Fermez les applis qui l’utilisent. La lumière passe par l’écran.';
+    } else {
+      msg = 'Ce navigateur ne permet pas de piloter la lampe. La lumière passe par l’écran.';
+    }
+    toast(msg);
     state.source = 'screen';
     state.torchUnsupported = true;
-    save();
     ui();
   }
 
